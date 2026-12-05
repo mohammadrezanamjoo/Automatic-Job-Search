@@ -490,5 +490,7 @@
   "Use technologies for scoring only": "تکنولوژی‌ها فقط در امتیازدهی لحاظ شوند",
   "Remote eligibility": "محدودهٔ مجاز دورکاری",
   "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.": "نبود برچسب ریموت به‌تنهایی به معنای حضوری‌بودن نیست؛ شیوه‌های کار نامشخص تأییدشده حساب نمی‌شوند.",
-  "No verified matches yet. Search results awaiting verification are available in Web discoveries.": "هنوز آگهی تأییدشدهٔ مطابقی وجود ندارد. نتایج در انتظار بررسی را در بخش یافته‌های وب ببینید."
+  "No verified matches yet. Search results awaiting verification are available in Web discoveries.": "هنوز آگهی تأییدشدهٔ مطابقی وجود ندارد. نتایج در انتظار بررسی را در بخش یافته‌های وب ببینید.",
+  "Pending verification": "بررسی نتایج در صف",
+  "While scheduling is enabled, pending links are verified every 15 minutes without paid search requests. Up to 3 publishers are checked at once; each publisher is checked one page at a time.": "با فعال بودن زمان‌بندی، لینک‌های در صف هر ۱۵ دقیقه بدون درخواست جست‌وجوی پولی بررسی می‌شوند. حداکثر ۳ سایت هم‌زمان بررسی می‌شوند و صفحات هر سایت به‌ترتیب بررسی می‌شوند."
 }

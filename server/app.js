@@ -94,7 +94,7 @@ const settingsSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(30)
+    .max(200)
     .default(requestedSearchProfile.webMaxPagesPerRun),
   webMaxNewSourcesPerRun: z
     .number()

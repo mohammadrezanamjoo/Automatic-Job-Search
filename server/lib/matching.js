@@ -181,8 +181,23 @@ function roleMatches(title, term) {
     normalize(value)
       .replace(/\bback end\b/g, "backend")
       .replace(/\bfull stack\b/g, "fullstack");
-  const text = canonical(title),
-    query = canonical(term);
+  const query = canonical(term);
+  const text = [
+    "backend developer",
+    "backend engineer",
+    "software developer",
+    "software engineer",
+    "fullstack developer",
+    "fullstack engineer",
+  ].includes(query)
+    ? canonical(title)
+        .replace(
+          /\b(?:node(?:\.?js)?|python3?|typescript|javascript|ai)\b/g,
+          " ",
+        )
+        .replace(/\s+/g, " ")
+        .trim()
+    : canonical(title);
   if (query === "backend developer")
     return [
       "backend developer",

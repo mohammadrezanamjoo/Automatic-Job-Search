@@ -28,7 +28,7 @@ export const requestedSearchProfile = {
   webQueriesPerRun: 4,
   webDailyRequestBudget: 36,
   webResultsPerQuery: 50,
-  webMaxPagesPerRun: 24,
+  webMaxPagesPerRun: 120,
   webMaxNewSourcesPerRun: 4,
   webCacheHours: 4,
   webQueryLanguages: ["en", "es"],

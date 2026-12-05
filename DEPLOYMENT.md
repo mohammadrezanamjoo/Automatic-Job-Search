@@ -68,3 +68,15 @@ docker compose -f compose.public.yaml up -d --wait app
 ```
 
 Omit `--reset-results` to preserve existing listings. The one-time marker prevents repeated purges. API keys, accounts, sources and request/token usage ledgers are retained. The next scheduled sweep is four hours later; start **New search** in the panel for an immediate sweep.
+
+
+### Upgrade discovery throughput without resetting results
+
+```bash
+COMPOSE_FILE=compose.public.yaml ./deploy/backup.sh
+docker compose -f compose.public.yaml stop app
+docker compose -f compose.public.yaml run --rm --no-deps app node server/configure-coverage.js
+docker compose -f compose.public.yaml up -d --wait app
+```
+
+This preserves all listings, review states and financial limits. Monitoring records `verification` runs for the unpaid Search backlog worker; normal search sweeps retain the four-hour schedule.

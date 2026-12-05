@@ -125,6 +125,8 @@ test("all six requested roles and their spelling variants match without admittin
     ...requestedSearchProfile.roles,
     "Senior Back-end Engineer",
     "Senior Full-Stack Developer",
+    "Senior Fullstack Python Developer",
+    "Backend Node.js Engineer",
     "Desarrollador Backend",
     "Ingeniero de Software",
   ])
@@ -163,13 +165,23 @@ test("each sweep queries all four targets and both technologies, with a second l
   const pool = queryPool(settings);
   assert.equal(settings.intervalHours, 4);
   assert.equal(settings.webQueriesPerRun, 4);
-  assert.equal(pool.length, 8);
-  for (const query of pool) {
+  assert.ok(pool.length >= 60);
+  for (const query of pool.slice(0, 8)) {
     assert.ok(query.length <= 128);
     assert.match(query, /nodejs/i);
     assert.match(query, /python/i);
     assert.match(query, /backend.*software.*fullstack/i);
   }
+  assert.ok(
+    pool.every((query) => query.length <= 128 && query.includes("after:")),
+  );
+  assert.ok(pool.some((query) => query.includes("site:jobs.ashbyhq.com")));
+  assert.ok(
+    pool.some(
+      (query) => /backend.*Python/.test(query) && !query.includes("OR"),
+    ),
+  );
+  assert.equal(new Set(pool).size, pool.length);
   assert.match(pool[0], /Madrid Spain onsite/);
   assert.match(pool[1], /Madrid Spain hybrid/);
   assert.match(pool[2], /Europe remote/);

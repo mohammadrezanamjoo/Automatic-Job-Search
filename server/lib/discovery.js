@@ -9,6 +9,7 @@ import {
 import { allowedFetch, validateUrl, isPublicIp } from "./network.js";
 import { jsonLdJobs } from "./sources.js";
 import ipaddr from "ipaddr.js";
+import { verifyQueue } from "./verification-queue.js";
 export const searchRequestsToday = (db) =>
   db
     .prepare(
@@ -129,6 +130,40 @@ export function queryPool(settings, now = Date.now()) {
           ),
         );
       }
+    // ATS domains are formats we support, not a company whitelist. Rotate providers and skills.
+    for (const site of [
+      "jobs.ashbyhq.com",
+      "job-boards.greenhouse.io",
+      "jobs.lever.co",
+    ])
+      for (const target of settings.searchTargets) {
+        const location = {
+          madrid_onsite: "Madrid onsite",
+          madrid_hybrid: "Madrid hybrid",
+          europe_remote: "Europe remote",
+          worldwide_remote: "worldwide remote",
+        }[target];
+        queries.push(
+          `${location} ${roleClause} ${techClause} site:${site} after:${after}`.slice(
+            0,
+            128,
+          ),
+        );
+      }
+    for (const language of settings.webQueryLanguages || ["en", "es"])
+      for (const family of families)
+        for (const skill of technologies.length ? technologies : [""])
+          for (const target of settings.searchTargets) {
+            const location = targets[language]?.[target];
+            if (!location) continue;
+            const tech = skill === "nodejs" ? '(nodejs OR "Node.js")' : skill;
+            queries.push(
+              `${location} ${family} ${tech} after:${after} lang:${language}`.slice(
+                0,
+                128,
+              ),
+            );
+          }
     return [...new Set(queries)];
   }
   const pool = [];
@@ -285,7 +320,12 @@ export async function discoverWeb(
   db,
   runId,
   settings,
-  { fetchImpl = fetch, pageFetcher = allowedFetch, parser = jsonLdJobs } = {},
+  {
+    fetchImpl = fetch,
+    pageFetcher = allowedFetch,
+    parser = jsonLdJobs,
+    searchEnabled = true,
+  } = {},
 ) {
   const counts = { fetched: 0, added: 0, duplicates: 0, filtered: 0 };
   const note = (status, message) =>
@@ -297,7 +337,7 @@ export async function discoverWeb(
     return { ...counts, status: "disabled" };
   }
   const key = decrypt(db, getKv(db, "deepseekKey"));
-  if (!key) {
+  if (!key && searchEnabled) {
     note("blocked", "Add a DeepSeek API key to enable live web discovery.");
     return { ...counts, status: "blocked" };
   }
@@ -330,7 +370,7 @@ export async function discoverWeb(
   note("running", "Searching the open web with DeepSeek…");
   for (
     let offset = 0;
-    offset < Math.min(settings.webQueriesPerRun, pool.length);
+    searchEnabled && offset < Math.min(settings.webQueriesPerRun, pool.length);
     offset++
   ) {
     const query = pool[(cursor + offset) % pool.length];
@@ -371,12 +411,12 @@ export async function discoverWeb(
     ...pending.slice(replayFirst),
   );
   const checked = new Set();
-  for (const entry of queue) {
+  await verifyQueue(queue, async (entry) => {
     let url;
     try {
       url = safeResultUrl(entry.url);
     } catch {
-      continue;
+      return;
     }
     if (!entry.pendingReplay) {
       found++;
@@ -397,7 +437,7 @@ export async function discoverWeb(
       );
     }
     const lead = db.prepare("SELECT * FROM web_leads WHERE url=?").get(url);
-    if (checked.has(url)) continue;
+    if (checked.has(url)) return;
     checked.add(url);
     const linked = db
       .prepare("SELECT job_id FROM sightings WHERE url=? LIMIT 1")
@@ -406,26 +446,26 @@ export async function discoverWeb(
       db.prepare(
         "UPDATE web_leads SET status='verified',job_id=?,reason=NULL WHERE id=?",
       ).run(linked.job_id, lead.id);
-      continue;
+      return;
     }
-    if (lead.status === "dismissed") continue;
+    if (lead.status === "dismissed") return;
     if (
       lead.status === "verified" &&
       Date.parse(lead.last_seen) - Date.parse(lead.first_seen) < 86400000
     )
-      continue;
+      return;
     let board;
     try {
       board = identifyBoard(url);
     } catch {
-      continue;
+      return;
     }
     if (board) {
       let source = db
         .prepare("SELECT * FROM sources WHERE type=? AND target=?")
         .get(board.type, board.target);
       if (!source) {
-        if (newBoards >= settings.webMaxNewSourcesPerRun) continue;
+        if (newBoards >= settings.webMaxNewSourcesPerRun) return;
         db.prepare(
           "INSERT INTO sources(name,type,target,origin) VALUES (?,?,?,'web')",
         ).run(board.name, board.type, board.target);
@@ -438,24 +478,47 @@ export async function discoverWeb(
         db.prepare(
           "UPDATE web_leads SET status='dismissed',reason='Source is disabled',source_id=? WHERE id=?",
         ).run(source.id, lead.id);
-        continue;
+        return;
       }
       db.prepare(
         "UPDATE web_leads SET status='source_added',source_id=?,reason='Discovered ATS board; jobs are fetched through its public API' WHERE id=?",
       ).run(source.id, lead.id);
-      continue;
+      return;
     }
-    if (pages >= settings.webMaxPagesPerRun) continue;
+    const checkedRecently =
+      lead.checked_scope === discoveryScope(settings) &&
+      lead.checked_at &&
+      Date.now() - Date.parse(lead.checked_at) <
+        (lead.status === "unavailable" ? 6 : 24) * 3600000;
     if (
-      lead.status === "unavailable" &&
-      Date.parse(lead.last_seen) - Date.parse(lead.first_seen) <
-        settings.webCacheHours * 3600000
+      ["filtered", "unavailable", "unverified"].includes(lead.status) &&
+      checkedRecently
     )
-      continue;
+      return;
+    if (pages >= settings.webMaxPagesPerRun) return;
     pages++;
+    db.prepare(
+      "UPDATE web_leads SET checked_at=?,checked_scope=? WHERE id=?",
+    ).run(new Date().toISOString(), discoveryScope(settings), lead.id);
     try {
       const response = await pageFetcher(url, { maxBytes: 2000000 });
       const parsed = parser(response.text, response.url || url);
+      for (const link of parsed.outboundLinks || []) {
+        let candidate;
+        try {
+          candidate = identifyBoard(safeResultUrl(link));
+        } catch {
+          continue;
+        }
+        if (!candidate || newBoards >= settings.webMaxNewSourcesPerRun)
+          continue;
+        const inserted = db
+          .prepare(
+            "INSERT OR IGNORE INTO sources(name,type,target,origin) VALUES (?,?,?,'web')",
+          )
+          .run(candidate.name, candidate.type, candidate.target);
+        if (inserted.changes) newBoards++;
+      }
       const rejectionReasons = new Set();
       let valid = 0,
         matchedId = null;
@@ -497,7 +560,7 @@ export async function discoverWeb(
         "UPDATE web_leads SET status='unavailable',reason=? WHERE id=?",
       ).run(error.message.slice(0, 1000), lead.id);
     }
-  }
+  });
   if (!failed)
     note(
       blocked ? "limited" : "success",

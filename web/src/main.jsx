@@ -1877,7 +1877,7 @@ function WebSettings({ settings, update }) {
           ["webQueriesPerRun", "Search requests per run", 1, 10],
           ["webDailyRequestBudget", "Daily search request limit", 1, 100],
           ["webResultsPerQuery", "Results per query", 1, 50],
-          ["webMaxPagesPerRun", "Pages checked per run", 1, 30],
+          ["webMaxPagesPerRun", "Pages checked per run", 1, 200],
           ["webMaxNewSourcesPerRun", "New company boards per run", 0, 10],
           ["webCacheHours", "Search cache duration · hours", 1, 72],
           ["maxSourcesPerRun", "Maximum saved sources checked per run", 1, 100],
@@ -1893,6 +1893,14 @@ function WebSettings({ settings, update }) {
             />
           </Field>
         ))}
+      </div>
+      <div className="notice">
+        <Clock3 size={18} />
+        <span>
+          {t(
+            "While scheduling is enabled, pending links are verified every 15 minutes without paid search requests. Up to 3 publishers are checked at once; each publisher is checked one page at a time.",
+          )}
+        </span>
       </div>
       <fieldset className="multi-choice">
         <legend>{t("Query languages")}</legend>
@@ -2745,7 +2753,9 @@ function Monitor({ data, refresh, notify }) {
                         <small>
                           {r.trigger === "manual"
                             ? t("Manual run")
-                            : t("Scheduled")}
+                            : r.trigger === "verification"
+                              ? t("Pending verification")
+                              : t("Scheduled")}
                         </small>
                       </td>
                       <td>

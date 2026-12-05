@@ -140,6 +140,20 @@ function jsonLdJobs(html, base) {
     });
   return {
     jobs: result,
+    outboundLinks: [
+      ...new Set(
+        $("a[href]")
+          .map((_, el) => {
+            try {
+              return new URL($(el).attr("href"), base).href;
+            } catch {
+              return null;
+            }
+          })
+          .get()
+          .filter(Boolean),
+      ),
+    ].slice(0, 300),
     links: [
       ...new Set(
         $("a[href]")

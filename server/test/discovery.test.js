@@ -330,6 +330,9 @@ test("an applied unverified lead stays applied when a later run can extract a ve
   await runner.stop();
   db.prepare("UPDATE web_leads SET review_status='applied'").run();
   structured = true;
+  db.prepare("UPDATE web_leads SET checked_at=?").run(
+    new Date(Date.now() - 25 * 3600000).toISOString(),
+  );
   runner.start();
   await runner.stop();
   assert.equal(db.prepare("SELECT status FROM jobs").get().status, "applied");
@@ -483,6 +486,27 @@ test("Madrid structured listing with work arrangement in prose reaches the main 
   assert.equal(
     db.prepare("SELECT status FROM web_leads").get().status,
     "verified",
+  );
+  db.close();
+});
+
+test("company ATS boards are discovered from publisher apply links even without structured job metadata", async () => {
+  const { db, settings, run } = setup();
+  await discoverWeb(db, run, settings, {
+    fetchImpl: async () =>
+      searchResponse([result("https://publisher.example/1")]),
+    pageFetcher: async () => ({
+      text: '<h1>Backend Developer</h1><a href="https://jobs.ashbyhq.com/newly-discovered-company/position">Apply on company website</a>',
+      url: "https://publisher.example/1",
+    }),
+  });
+  assert.equal(
+    db
+      .prepare(
+        "SELECT origin FROM sources WHERE target='newly-discovered-company'",
+      )
+      .get().origin,
+    "web",
   );
   db.close();
 });

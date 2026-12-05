@@ -106,6 +106,11 @@ export function openDb(path = process.env.DB_PATH || "./data/jobradar.sqlite") {
   db.exec(
     "CREATE INDEX IF NOT EXISTS web_leads_scope ON web_leads(scope_hash,status)",
   );
+  for (const column of ["checked_at", "checked_scope"])
+    if (!db.pragma("table_info(web_leads)").some((c) => c.name === column))
+      db.exec(
+        `ALTER TABLE web_leads ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`,
+      );
   if (!db.pragma("table_info(sources)").some((c) => c.name === "origin"))
     db.exec(
       "ALTER TABLE sources ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'",

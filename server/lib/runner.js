@@ -2,7 +2,7 @@ import { getKv, setKv, settingsOf } from "./db.js";
 import { fetchSource } from "./sources.js";
 import { upsertJob, matchJob } from "./matching.js";
 import { rankJobs } from "./ai.js";
-import { discoverWeb } from "./discovery.js";
+import { discoverWeb, discoveryScope } from "./discovery.js";
 export function createRunner(
   db,
   {
@@ -54,13 +54,14 @@ export function createRunner(
         .run(now, trigger, now).lastInsertRowid,
     );
     const settings = settingsOf(db);
-    task = execute(runId, settings).finally(() => {
+    if (trigger === "verification") setKv(db, "lastVerificationAt", now);
+    task = execute(runId, settings, trigger).finally(() => {
       running = false;
-      reschedule();
+      if (trigger !== "verification") reschedule();
     });
     return runId;
   }
-  async function execute(runId, settings) {
+  async function execute(runId, settings, trigger) {
     const counts = { fetched: 0, added: 0, duplicates: 0, filtered: 0 };
     let errors = 0,
       tokens = 0;
@@ -84,12 +85,26 @@ export function createRunner(
           );
         }
       })();
-      const discovery = await discoverer(db, runId, settings);
+      const verificationOnly = trigger === "verification";
+      const discovery = await discoverer(
+        db,
+        runId,
+        verificationOnly
+          ? {
+              ...settings,
+              webMaxPagesPerRun: Math.min(settings.webMaxPagesPerRun, 30),
+            }
+          : settings,
+        { searchEnabled: !verificationOnly },
+      );
       for (const key of Object.keys(counts)) counts[key] += discovery[key] || 0;
+      db.prepare(
+        "UPDATE runs SET fetched=@fetched,added=@added,duplicates=@duplicates,filtered=@filtered WHERE id=@id",
+      ).run({ ...counts, id: runId });
       if (["failed", "blocked"].includes(discovery.status)) errors++;
       const sources = db
         .prepare(
-          "SELECT * FROM sources WHERE enabled=1 AND type<>'web' ORDER BY last_fetched IS NOT NULL,last_fetched ASC,id LIMIT ?",
+          `SELECT * FROM sources WHERE enabled=1 AND type<>'web' ${verificationOnly ? "AND origin='web' AND last_fetched IS NULL" : ""} ORDER BY last_fetched IS NOT NULL,last_fetched ASC,id LIMIT ?`,
         )
         .all(settings.maxSourcesPerRun);
       if (!sources.length && !settings.webDiscoveryEnabled)
@@ -202,20 +217,33 @@ export function createRunner(
       clearInterval(heartbeat);
     }
   }
+  function tick() {
+    const settings = settingsOf(db);
+    if (running || !settings.scheduleEnabled) return;
+    if (nextAt() && Date.parse(nextAt()) <= Date.now()) {
+      start("scheduled");
+      return;
+    }
+    if (
+      settings.webDiscoveryEnabled &&
+      Date.now() -
+        Date.parse(getKv(db, "lastVerificationAt") || "1970-01-01") >=
+        15 * 60000 &&
+      db
+        .prepare(
+          "SELECT 1 FROM web_leads WHERE scope_hash=? AND status='pending' AND review_status IN ('new','liked') LIMIT 1",
+        )
+        .get(discoveryScope(settings))
+    )
+      start("verification");
+  }
   function boot() {
-    timer = setInterval(() => {
-      if (
-        !running &&
-        settingsOf(db).scheduleEnabled &&
-        nextAt() &&
-        Date.parse(nextAt()) <= Date.now()
-      )
-        start("scheduled");
-    }, 15000);
+    timer = setInterval(tick, 15000);
     timer.unref();
   }
   return {
     start,
+    tick,
     reschedule,
     boot,
     nextAt,
