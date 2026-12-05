@@ -16,6 +16,9 @@ function setup() {
   const db = openDb(":memory:");
   const settings = {
     ...defaults,
+    searchTargets: [],
+    skills: [],
+    skillMatch: "score",
     webCustomQueries: ["Madrid backend jobs"],
     webQueriesPerRun: 1,
   };
@@ -48,6 +51,7 @@ const jobHtml = (url) =>
 test("open-web queries are generated from editable roles and locations with English/Spanish coverage and no fixed companies", () => {
   const pool = queryPool({
     ...defaults,
+    searchTargets: [],
     roles: ["Backend", "Fullstack"],
     employmentTypes: ["part_time", "internship"],
   });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { load } from "cheerio";
+import { matchesSearchTarget } from "./geography.js";
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 export const normalize = (value) =>
   String(value || "")
@@ -70,17 +71,33 @@ export function prepareJob(raw) {
     return null;
   }
   const location = plain(raw.location).slice(0, 500);
+  const description = plain(raw.description);
   const date = raw.published_at ? new Date(raw.published_at) : null;
-  const workplace = normalizeWorkplace(raw.workplace, raw.remote, location);
+  let workplace = normalizeWorkplace(raw.workplace, raw.remote, location);
+  if (workplace === "unknown") {
+    const declared = description.match(
+      /\b(?:workplace|work (?:mode|model|type)|working arrangement|location type|modalidad(?: de trabajo)?|modelo de trabajo)\s*[:=–-]?\s*(?:is\s+|es\s+)?(on[ -]?site|hybrid|híbrido|híbrida|remote|presencial|remoto)\b/i,
+    );
+    const titleTag = title.match(
+      /[\[(|–-]\s*(on[ -]?site|hybrid|híbrido|híbrida|remote|presencial|remoto)\s*[\])|]?\s*$/i,
+    );
+    if (declared) workplace = normalizeWorkplace(declared[1], false);
+    else if (
+      titleTag &&
+      !/\b(?:non|not|no|sin)[ -]*(?:remote|hybrid)/i.test(title)
+    )
+      workplace = normalizeWorkplace(titleTag[1], false);
+  }
   return {
     ...raw,
     title,
     company,
     location,
     country: plain(raw.country).slice(0, 100),
+    remote_eligibility: plain(raw.remote_eligibility).slice(0, 2000),
     url,
     external_id: String(raw.external_id || url).slice(0, 2000),
-    description: plain(raw.description),
+    description,
     salary: plain(raw.salary).slice(0, 500),
     employment: plain(raw.employment).slice(0, 100),
     workplace,
@@ -153,6 +170,41 @@ function roleMatches(title, term) {
       .replace(/\bfull stack\b/g, "fullstack");
   const text = canonical(title),
     query = canonical(term);
+  if (query === "backend developer")
+    return [
+      "backend developer",
+      "desarrollador backend",
+      "desarrolladora backend",
+      "programador backend",
+    ].some((alias) => has(text, alias));
+  if (query === "backend engineer")
+    return [
+      "backend engineer",
+      "ingeniero backend",
+      "ingeniera backend",
+      "ingeniero de backend",
+    ].some((alias) => has(text, alias));
+  if (query === "software developer")
+    return [
+      "software developer",
+      "desarrollador de software",
+      "desarrolladora de software",
+      "desarrollador software",
+      "programador software",
+    ].some((alias) => has(text, alias));
+  if (query === "fullstack developer")
+    return [
+      "fullstack developer",
+      "desarrollador fullstack",
+      "desarrolladora fullstack",
+      "programador fullstack",
+    ].some((alias) => has(text, alias));
+  if (query === "fullstack engineer")
+    return [
+      "fullstack engineer",
+      "ingeniero fullstack",
+      "ingeniera fullstack",
+    ].some((alias) => has(text, alias));
   if (query === "software engineer")
     return [
       "software engineer",
@@ -162,6 +214,13 @@ function roleMatches(title, term) {
       "ingeniera software",
     ].some((alias) => has(text, alias));
   return has(text, query);
+}
+function skillMatches(text, term) {
+  const canonical = (value) =>
+    normalize(value)
+      .replace(/\bnode[ ._-]*js\b/g, "nodejs")
+      .replace(/\bpython\s*3(?:\.\d+)?\b/g, "python");
+  return has(canonical(text), canonical(term));
 }
 export function matchJob(job, settings, now = Date.now()) {
   if (job.valid_until && Date.parse(job.valid_until) < now)
@@ -193,10 +252,23 @@ export function matchJob(job, settings, now = Date.now()) {
       score: 0,
       reason: "Employment mismatch or unknown",
     };
-  // Unknown location is not treated as worldwide permission to work.
-  if (!locationMatches(job, settings.countries))
+  const targets = settings.searchTargets || [];
+  const target =
+    targets.includes("worldwide_remote") &&
+    matchesSearchTarget(job, "worldwide_remote")
+      ? "worldwide_remote"
+      : targets.find((value) => matchesSearchTarget(job, value));
+  if (targets.length && !target)
+    return {
+      eligible: false,
+      score: 0,
+      reason: "Location and work mode do not match any selected target",
+    };
+  // Custom country/city constraints are used only outside the explicit OR location profiles.
+  if (!targets.length && !locationMatches(job, settings.countries))
     return { eligible: false, score: 0, reason: "Country mismatch or unknown" };
   if (
+    !targets.length &&
     settings.cities.length &&
     !settings.cities.some((c) => has(job.location, c))
   )
@@ -216,7 +288,25 @@ export function matchJob(job, settings, now = Date.now()) {
   )
     return { eligible: false, score: 0, reason: "Too old" };
   const roles = settings.roles.filter((x) => roleMatches(job.title, x)),
-    skills = settings.skills.filter((x) => has(text, x));
+    skills = settings.skills.filter((x) =>
+      skillMatches(`${job.title} ${job.description}`, x),
+    );
+  if (settings.skills.length && settings.skillMatch === "any" && !skills.length)
+    return {
+      eligible: false,
+      score: 0,
+      reason: "None of the required technologies were found",
+    };
+  if (
+    settings.skills.length &&
+    settings.skillMatch === "all" &&
+    skills.length !== settings.skills.length
+  )
+    return {
+      eligible: false,
+      score: 0,
+      reason: "Not all required technologies were found",
+    };
   if (settings.roles.length && !roles.length)
     return {
       eligible: false,
@@ -234,6 +324,7 @@ export function matchJob(job, settings, now = Date.now()) {
   );
   return {
     eligible: score >= settings.minScore,
+    target: target || "",
     score,
     reason: [...roles, ...skills].join(" · ") || "تطبیق عمومی با فیلترها",
   };
@@ -255,7 +346,7 @@ export function upsertJob(db, raw, sourceId, settings) {
   if (existing) {
     db.prepare(
       `UPDATE jobs SET last_seen=@now,title=@title,company=@company,location=@location,
-        country=CASE WHEN @country<>'' THEN @country ELSE country END,remote=@remote,workplace=@workplace,
+        country=CASE WHEN @country<>'' THEN @country ELSE country END,remote=@remote,workplace=@workplace,remote_eligibility=@remote_eligibility,match_target=@target,
         employment=CASE WHEN @employment<>'' THEN @employment ELSE employment END,
         salary=CASE WHEN @salary<>'' THEN @salary ELSE salary END,
         description=@description,published_at=COALESCE(@published_at,published_at),valid_until=COALESCE(@valid_until,valid_until),
@@ -265,6 +356,7 @@ export function upsertJob(db, raw, sourceId, settings) {
       now,
       score: match.score,
       reason: match.reason,
+      target: match.target || "",
       eligible: match.eligible ? 1 : 0,
       id: existing.id,
     });
@@ -280,11 +372,12 @@ export function upsertJob(db, raw, sourceId, settings) {
     now,
     score: match.score,
     reason: match.reason,
+    target: match.target || "",
   };
   const id = db
     .prepare(
-      `INSERT INTO jobs(fingerprint,title,company,location,country,remote,workplace,employment,salary,url,description,published_at,valid_until,first_seen,last_seen,updated_at,score,match_reason)
-    VALUES (@fingerprint,@title,@company,@location,@country,@remote,@workplace,@employment,@salary,@url,@description,@published_at,@valid_until,@now,@now,@now,@score,@reason)`,
+      `INSERT INTO jobs(fingerprint,title,company,location,country,remote,workplace,remote_eligibility,match_target,employment,salary,url,description,published_at,valid_until,first_seen,last_seen,updated_at,score,match_reason)
+    VALUES (@fingerprint,@title,@company,@location,@country,@remote,@workplace,@remote_eligibility,@target,@employment,@salary,@url,@description,@published_at,@valid_until,@now,@now,@now,@score,@reason)`,
     )
     .run(values).lastInsertRowid;
   db.prepare(

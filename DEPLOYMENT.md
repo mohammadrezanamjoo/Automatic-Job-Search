@@ -54,3 +54,17 @@ COMPOSE_FILE=compose.public.yaml ./deploy/backup.sh
 - لینک‌های غیرقابل‌استخراج یا تأییدنشده جدا از آگهی‌های ساختاریافته هستند.
 - دستور یک‌بارهٔ پیکربندی: `docker compose -f compose.public.yaml exec -T app node server/configure-web-discovery.js`.
 - تست نگهدارندهٔ اجرای کامل: `docker compose -f compose.public.yaml exec -T app node server/audit-live-search.js`؛ یک اجرای واقعی با رعایت بودجه ایجاد می‌کند.
+
+
+### Apply the four-hour profile and intentionally reset old listings
+
+Back up first with the running service, then stop it before using the one-time maintenance command:
+
+```bash
+COMPOSE_FILE=compose.public.yaml ./deploy/backup.sh
+docker compose -f compose.public.yaml stop app
+docker compose -f compose.public.yaml run --rm --no-deps app node server/configure-search-profile.js --reset-results
+docker compose -f compose.public.yaml up -d --wait app
+```
+
+Omit `--reset-results` to preserve existing listings. The one-time marker prevents repeated purges. API keys, accounts, sources and request/token usage ledgers are retained. The next scheduled sweep is four hours later; start **New search** in the panel for an immediate sweep.

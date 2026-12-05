@@ -20,6 +20,9 @@ import { rankJobs, usedToday } from "../lib/ai.js";
 import { createRunner } from "../lib/runner.js";
 const defaults = {
   ...initialDefaults,
+  searchTargets: [],
+  skills: [],
+  skillMatch: "score",
   countries: [],
   cities: [],
   webDiscoveryEnabled: false,

@@ -18,7 +18,8 @@
     "format:check": "prettier --check server web/src web/test e2e *.js *.json *.yaml index.html",
     "smoke:live": "node scripts/smoke-live.js",
     "configure:madrid": "node server/configure-madrid.js",
-    "configure:web": "node server/configure-web-discovery.js"
+    "configure:web": "node server/configure-web-discovery.js",
+    "configure:profile": "node server/configure-search-profile.js"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.0",

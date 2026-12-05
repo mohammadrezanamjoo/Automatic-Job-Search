@@ -14,6 +14,8 @@ export const profileHash = (settings) =>
       settings.skills,
       settings.countries,
       settings.cities,
+      settings.searchTargets,
+      settings.skillMatch,
       settings.profile,
       settings.aiModel,
     ]),
@@ -56,14 +58,17 @@ export async function rankJobs(db, runId, settings, fetchImpl = fetch) {
       profile: {
         roles: settings.roles,
         skills: settings.skills,
-        countries: settings.countries,
-        cities: settings.cities,
+        locations: settings.searchTargets?.length
+          ? settings.searchTargets
+          : { countries: settings.countries, cities: settings.cities },
         background: settings.profile,
       },
       job: {
         title: job.title,
         company: job.company,
         location: job.location,
+        workplace: job.workplace,
+        remote_eligibility: job.remote_eligibility,
         description: job.description.slice(0, settings.descriptionChars),
       },
     });

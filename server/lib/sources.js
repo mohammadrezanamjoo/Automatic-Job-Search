@@ -77,7 +77,17 @@ function jsonLdJobs(html, base) {
           locations[0]?.address?.addressCountry?.name ||
           locations[0]?.address?.addressCountry,
         remote,
-        workplace: remote ? "remote" : "",
+        workplace: node.jobLocationType || "",
+        remote_eligibility: [node.applicantLocationRequirements]
+          .flat()
+          .filter(Boolean)
+          .map((value) =>
+            typeof value === "string"
+              ? value
+              : value.name || addressText(value.address || value),
+          )
+          .filter(Boolean)
+          .join(" / "),
         description: node.description,
         employment: [node.employmentType].flat().filter(Boolean).join(", "),
         salary: node.baseSalary
@@ -152,6 +162,13 @@ function jsonLdJobs(html, base) {
   };
 }
 export async function fetchSource(source) {
+  // Remotive advises at most four requests per day. The primary web search can still run every four hours.
+  if (
+    source.type === "remotive" &&
+    source.last_fetched &&
+    Date.now() - Date.parse(source.last_fetched) < 6 * 3600000
+  )
+    return { jobs: [], unchanged: true, cooldown: true };
   const opts = {
     headers: {
       ...(source.etag ? { "If-None-Match": source.etag } : {}),
@@ -248,6 +265,7 @@ export async function fetchSource(source) {
         location: j.candidate_required_location,
         remote: true,
         workplace: "remote",
+        remote_eligibility: j.candidate_required_location,
         url: j.url,
         description: j.description,
         salary: j.salary,

@@ -16,6 +16,8 @@ export const discoveryScope = (settings) =>
       settings.skills,
       settings.countries,
       settings.cities,
+      settings.searchTargets,
+      settings.skillMatch,
       settings.workModes,
       settings.employmentTypes,
       settings.excluded,
@@ -67,6 +69,62 @@ export function queryPool(settings, now = Date.now()) {
   const after = new Date(now - settings.maxAgeDays * 86400000)
     .toISOString()
     .slice(0, 10);
+  if (settings.searchTargets?.length) {
+    // Each run covers every selected location target; alternate language on the following sweep.
+    const families = [
+      ...new Set(
+        roles.map((role) =>
+          /back.?end/i.test(role)
+            ? "backend"
+            : /full.?stack/i.test(role)
+              ? "fullstack"
+              : /software/i.test(role)
+                ? "software"
+                : role.replace(/[()"\n]/g, " ").slice(0, 24),
+        ),
+      ),
+    ];
+    const roleClause =
+      families.length > 1 ? `(${families.join(" OR ")})` : families[0];
+    const technologies = settings.skills.map((skill) =>
+      /node[ ._-]*js/i.test(skill)
+        ? "nodejs"
+        : skill.replace(/[()"\n]/g, " ").slice(0, 20),
+    );
+    const techClause = technologies.length
+      ? `(${technologies.join(settings.skillMatch === "all" ? " " : " OR ")})`
+      : "";
+    const targets = {
+      en: {
+        madrid_onsite: "Madrid Spain onsite jobs",
+        madrid_hybrid: "Madrid Spain hybrid jobs",
+        europe_remote: "Europe remote jobs",
+        worldwide_remote: "worldwide remote jobs",
+      },
+      es: {
+        madrid_onsite: "Madrid España presencial empleo",
+        madrid_hybrid: "Madrid España híbrido empleo",
+        europe_remote: "Europa remoto empleo",
+        worldwide_remote: "remoto worldwide empleo",
+      },
+    };
+    const queries = [];
+    for (const language of settings.webQueryLanguages || ["en", "es"])
+      for (const target of settings.searchTargets) {
+        const location = targets[language]?.[target];
+        if (!location) continue;
+        const prefix = `${location} ${roleClause} ${techClause}`
+          .replace(/\s+/g, " ")
+          .trim();
+        queries.push(
+          `${Array.from(prefix).slice(0, 96).join("")} after:${after} lang:${language}`.slice(
+            0,
+            128,
+          ),
+        );
+      }
+    return [...new Set(queries)];
+  }
   const pool = [];
   // Mix open-web queries across roles, languages and contract types; no company list or site restrictions.
   for (const type of types)

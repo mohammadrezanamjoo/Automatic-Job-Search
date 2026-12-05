@@ -1528,6 +1528,11 @@ function Jobs({ refresh, openJob, changeStatus, notify }) {
               {job.workplace && job.workplace !== "unknown" && (
                 <Badge tone="green">{t(workModeOptions[job.workplace])}</Badge>
               )}
+              {job.match_target && (
+                <Badge tone="gray">
+                  {t(locationTargetOptions[job.match_target])}
+                </Badge>
+              )}
               {job.employment && <Badge tone="gray">{job.employment}</Badge>}
             </div>
             <p className="job-excerpt" dir="auto">
@@ -1693,6 +1698,15 @@ function JobDetail({ job, onClose, changeStatus, notify, reload }) {
           {job.published_at ? date(job.published_at) : t("Not provided")}
         </span>
       </div>
+      {job.remote_eligibility && (
+        <div className="notice">
+          <Globe2 size={18} />
+          <span>
+            <strong>{t("Remote eligibility")}: </strong>
+            <span dir="auto">{job.remote_eligibility}</span>
+          </span>
+        </div>
+      )}
       {job.ai_reason && (
         <div className="ai-reason">
           <Sparkles size={20} />
@@ -2965,6 +2979,12 @@ function TagsInput({ value, onChange, placeholder, label }) {
     </div>
   );
 }
+const locationTargetOptions = {
+  madrid_onsite: "On-site in Madrid",
+  madrid_hybrid: "Hybrid in Madrid",
+  europe_remote: "Remote in Europe",
+  worldwide_remote: "Remote worldwide",
+};
 const workModeOptions = {
   onsite: "On-site",
   hybrid: "Hybrid",
@@ -3225,34 +3245,72 @@ function Settings({ reload, notify }) {
                     placeholder={t("For example, Node.js, TypeScript, Docker")}
                   />
                 </Field>
-                <div className="form-grid">
-                  <Field
-                    label={t("Countries")}
-                    hint={t(
-                      "Leave empty for no restriction. Use English names such as Germany or Canada.",
-                    )}
+                <Field label={t("Technology matching")}>
+                  <select
+                    value={settings.skillMatch}
+                    onChange={(event) =>
+                      update("skillMatch", event.target.value)
+                    }
                   >
-                    <TagsInput
+                    <option value="any">
+                      {t("Require at least one selected technology")}
+                    </option>
+                    <option value="all">
+                      {t("Require all selected technologies")}
+                    </option>
+                    <option value="score">
+                      {t("Use technologies for scoring only")}
+                    </option>
+                  </select>
+                </Field>
+                <MultiChoice
+                  label={t("Location targets")}
+                  allLabel={t("Use custom location filters")}
+                  value={settings.searchTargets || []}
+                  options={locationTargetOptions}
+                  hint={t(
+                    "Match any selected location target. Remote country restrictions still apply; check the original listing before applying.",
+                  )}
+                  onChange={(value) => update("searchTargets", value)}
+                />
+                <p className="field-note">
+                  {t(
+                    "Custom country and city filters are used only when no location target is selected.",
+                  )}
+                </p>
+                <fieldset
+                  className="location-custom-fields"
+                  disabled={Boolean(settings.searchTargets?.length)}
+                >
+                  <div className="form-grid">
+                    <Field
                       label={t("Countries")}
-                      value={settings.countries}
-                      onChange={(v) => update("countries", v)}
-                      placeholder={t("Enter a country…")}
-                    />
-                  </Field>
-                  <Field
-                    label={t("Cities")}
-                    hint={t(
-                      "Leave empty for all cities. For example, Berlin or Toronto.",
-                    )}
-                  >
-                    <TagsInput
+                      hint={t(
+                        "Leave empty for no restriction. Use English names such as Germany or Canada.",
+                      )}
+                    >
+                      <TagsInput
+                        label={t("Countries")}
+                        value={settings.countries}
+                        onChange={(v) => update("countries", v)}
+                        placeholder={t("Enter a country…")}
+                      />
+                    </Field>
+                    <Field
                       label={t("Cities")}
-                      value={settings.cities}
-                      onChange={(v) => update("cities", v)}
-                      placeholder={t("Enter a city…")}
-                    />
-                  </Field>
-                </div>
+                      hint={t(
+                        "Leave empty for all cities. For example, Berlin or Toronto.",
+                      )}
+                    >
+                      <TagsInput
+                        label={t("Cities")}
+                        value={settings.cities}
+                        onChange={(v) => update("cities", v)}
+                        placeholder={t("Enter a city…")}
+                      />
+                    </Field>
+                  </div>
+                </fieldset>
                 <div className="notice">
                   <MapPin size={18} />
                   <span>
@@ -3386,7 +3444,7 @@ function Settings({ reload, notify }) {
                 />
                 <Field
                   label={t("Run interval · hours")}
-                  hint={t("Between 1 and 168 hours. Start with 6 hours.")}
+                  hint={t("Between 1 and 168 hours. Default: 4 hours.")}
                 >
                   <input
                     type="number"

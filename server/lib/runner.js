@@ -114,6 +114,7 @@ export function createRunner(
               const outcome = upsertJob(db, job, source.id, settings);
               c[outcome === "duplicate" ? "duplicates" : outcome]++;
             }
+            if (result.cooldown) return;
             const now = new Date().toISOString();
             db.prepare(
               "UPDATE sources SET last_fetched=?,last_success=?,last_error=NULL,failures=0,count=?,etag=?,modified=? WHERE id=?",

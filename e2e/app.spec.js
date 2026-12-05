@@ -431,3 +431,75 @@ test("live discovery audit, review status and independent search budget controls
     page.getByRole("heading", { name: "کشف زندهٔ آگهی از وب", exact: true }),
   ).toBeVisible();
 });
+
+test("four location targets and Node.js or Python remain editable and persist", async ({
+  page,
+}) => {
+  const login = await page.request.post("/api/auth/login", {
+    data: { password: "browser-test-password-2026" },
+  });
+  expect(login.ok()).toBe(true);
+  await page.goto("/#settings");
+  const group = page.getByRole("group", {
+    name: "Location targets",
+    exact: true,
+  });
+  for (const name of [
+    "On-site in Madrid",
+    "Hybrid in Madrid",
+    "Remote in Europe",
+    "Remote worldwide",
+  ])
+    await expect(
+      group.getByRole("checkbox", { name, exact: true }),
+    ).toBeChecked();
+  await expect(
+    page.getByLabel("Technology matching", { exact: true }),
+  ).toHaveValue("any");
+  await expect(
+    page.getByRole("button", { name: "Remove Node.js", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Remove Python", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Countries", exact: true }),
+  ).toBeDisabled();
+  await group
+    .getByRole("checkbox", { name: "Use custom location filters", exact: true })
+    .check();
+  await expect(
+    page.getByRole("combobox", { name: "Countries", exact: true }),
+  ).toBeEnabled();
+  for (const name of [
+    "On-site in Madrid",
+    "Hybrid in Madrid",
+    "Remote in Europe",
+    "Remote worldwide",
+  ])
+    await group.getByRole("checkbox", { name, exact: true }).check();
+  await page
+    .getByLabel("Technology matching", { exact: true })
+    .selectOption("all");
+  await page
+    .getByLabel("Technology matching", { exact: true })
+    .selectOption("any");
+  await page
+    .getByRole("button", { name: "Save settings", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText("Settings saved");
+  const settings = await (await page.request.get("/api/settings")).json();
+  expect(settings.searchTargets).toEqual([
+    "madrid_onsite",
+    "madrid_hybrid",
+    "europe_remote",
+    "worldwide_remote",
+  ]);
+  expect(settings.skills).toEqual(["Node.js", "Python"]);
+  expect(settings.skillMatch).toBe("any");
+  expect(settings.intervalHours).toBe(4);
+  await page.reload();
+  await expect(
+    group.getByRole("checkbox", { name: "Remote worldwide", exact: true }),
+  ).toBeChecked();
+});

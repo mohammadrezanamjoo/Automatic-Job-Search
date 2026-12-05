@@ -29,7 +29,8 @@ const fixtures = [
     location: "Madrid, Spain",
     country: "ES",
     remote: true,
-    description: "React frontend development. Automated test fixture.",
+    description:
+      "Python and Node.js fullstack development. Automated test fixture.",
     url: "https://example.com/careers/frontend",
     external_id: "test-frontend",
     published_at: new Date().toISOString(),

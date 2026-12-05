@@ -7,6 +7,9 @@ import { createApp } from "../app.js";
 import { upsertJob } from "../lib/matching.js";
 const defaults = {
   ...initialDefaults,
+  searchTargets: [],
+  skills: [],
+  skillMatch: "score",
   countries: [],
   cities: [],
   webDiscoveryEnabled: false,
@@ -270,6 +273,9 @@ test("Madrid workplace and employment filters operate together in the API and sa
   const source = db.prepare("SELECT id FROM sources LIMIT 1").get().id;
   const settings = {
     ...initialDefaults,
+    searchTargets: [],
+    skills: [],
+    skillMatch: "score",
     countries: ["Spain"],
     cities: ["Madrid"],
   };

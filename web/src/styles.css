@@ -3066,3 +3066,24 @@ html[dir="rtl"] .eyebrow {
 .lead-full-details strong {
   font-weight: 500;
 }
+.location-custom-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.location-custom-fields:disabled {
+  opacity: 0.6;
+}
+.field-note {
+  color: #78866e;
+  font-size: 10px;
+  margin: 0 0 16px;
+}
+.settings-content,
+.settings-panel .field {
+  min-width: 0;
+}
+.field > select {
+  width: 100%;
+}

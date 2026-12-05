@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
+import { requestedSearchProfile } from "./search-profile.js";
 export const defaults = {
   roles: ["Backend", "Software Engineer", "Fullstack"],
   skills: [],
@@ -33,6 +34,7 @@ export const defaults = {
   webQueryLanguages: ["en", "es"],
   webCustomQueries: [],
   maxSourcesPerRun: 20,
+  ...requestedSearchProfile,
 };
 export function openDb(path = process.env.DB_PATH || "./data/jobradar.sqlite") {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -115,6 +117,9 @@ export function openDb(path = process.env.DB_PATH || "./data/jobradar.sqlite") {
     db.exec("ALTER TABLE jobs ADD COLUMN eligible INTEGER NOT NULL DEFAULT 1");
   if (!db.pragma("table_info(jobs)").some((c) => c.name === "valid_until"))
     db.exec("ALTER TABLE jobs ADD COLUMN valid_until TEXT");
+  for (const column of ["remote_eligibility", "match_target"])
+    if (!db.pragma("table_info(jobs)").some((c) => c.name === column))
+      db.exec(`ALTER TABLE jobs ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
   if (!db.pragma("table_info(jobs)").some((c) => c.name === "workplace")) {
     db.exec(
       "ALTER TABLE jobs ADD COLUMN workplace TEXT NOT NULL DEFAULT 'unknown'",

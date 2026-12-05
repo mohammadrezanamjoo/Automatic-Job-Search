@@ -14,6 +14,8 @@ import { getKv, setKv, settingsOf, encrypt } from "./lib/db.js";
 import { normalizeSource, sourceTypes } from "./lib/sources.js";
 import { usedToday, profileHash } from "./lib/ai.js";
 import { searchRequestsToday, discoveryScope } from "./lib/discovery.js";
+import { searchTargetIds } from "./lib/geography.js";
+import { requestedSearchProfile } from "./lib/search-profile.js";
 import { matchJob, employmentCategories } from "./lib/matching.js";
 const statuses = [
   "new",
@@ -29,6 +31,11 @@ const list = z.array(z.string().trim().min(1).max(100)).max(30);
 const settingsSchema = z.object({
   roles: list,
   skills: list,
+  skillMatch: z.enum(["any", "all", "score"]).default("any"),
+  searchTargets: z
+    .array(z.enum(searchTargetIds))
+    .max(4)
+    .default(requestedSearchProfile.searchTargets),
   countries: list,
   cities: list,
   excluded: list,
@@ -65,12 +72,41 @@ const settingsSchema = z.object({
   aiMinScore: z.number().int().min(0).max(100),
   descriptionChars: z.number().int().min(300).max(5000),
   webDiscoveryEnabled: z.boolean().default(true),
-  webQueriesPerRun: z.number().int().min(1).max(10).default(2),
-  webDailyRequestBudget: z.number().int().min(1).max(100).default(8),
-  webResultsPerQuery: z.number().int().min(1).max(50).default(20),
-  webMaxPagesPerRun: z.number().int().min(1).max(30).default(8),
-  webMaxNewSourcesPerRun: z.number().int().min(0).max(10).default(2),
-  webCacheHours: z.number().min(1).max(72).default(6),
+  webQueriesPerRun: z
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .default(requestedSearchProfile.webQueriesPerRun),
+  webDailyRequestBudget: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(requestedSearchProfile.webDailyRequestBudget),
+  webResultsPerQuery: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(requestedSearchProfile.webResultsPerQuery),
+  webMaxPagesPerRun: z
+    .number()
+    .int()
+    .min(1)
+    .max(30)
+    .default(requestedSearchProfile.webMaxPagesPerRun),
+  webMaxNewSourcesPerRun: z
+    .number()
+    .int()
+    .min(0)
+    .max(10)
+    .default(requestedSearchProfile.webMaxNewSourcesPerRun),
+  webCacheHours: z
+    .number()
+    .min(1)
+    .max(72)
+    .default(requestedSearchProfile.webCacheHours),
   webQueryLanguages: z
     .array(z.enum(["en", "es"]))
     .min(1)
@@ -239,8 +275,14 @@ export function createApp(
       for (const job of db.prepare("SELECT * FROM jobs").all()) {
         const match = matchJob(job, settings);
         db.prepare(
-          "UPDATE jobs SET score=?,match_reason=?,eligible=? WHERE id=?",
-        ).run(match.score, match.reason, match.eligible ? 1 : 0, job.id);
+          "UPDATE jobs SET score=?,match_reason=?,eligible=?,match_target=? WHERE id=?",
+        ).run(
+          match.score,
+          match.reason,
+          match.eligible ? 1 : 0,
+          match.target || "",
+          job.id,
+        );
       }
     })();
     if (
@@ -340,7 +382,7 @@ export function createApp(
     );
     const items = db
       .prepare(
-        `SELECT j.id,j.title,j.company,j.location,j.country,j.remote,j.workplace,j.employment,j.salary,j.url,j.published_at,j.first_seen,j.last_seen,j.status,j.score,j.match_reason,j.ai_score,j.ai_reason,substr(j.description,1,240) AS excerpt ${sql} ORDER BY ${sort} LIMIT ? OFFSET ?`,
+        `SELECT j.id,j.title,j.company,j.location,j.country,j.remote,j.workplace,j.remote_eligibility,j.match_target,j.employment,j.salary,j.url,j.published_at,j.first_seen,j.last_seen,j.status,j.score,j.match_reason,j.ai_score,j.ai_reason,substr(j.description,1,240) AS excerpt ${sql} ORDER BY ${sort} LIMIT ? OFFSET ?`,
       )
       .all(
         ...params,
