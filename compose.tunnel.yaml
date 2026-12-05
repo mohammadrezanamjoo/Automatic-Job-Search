@@ -1,0 +1,31 @@
+# Private deployment without a domain. Access ONLY through the SSH tunnel described in README.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3100
+      DB_PATH: /app/data/jobradar.sqlite
+      APP_ORIGIN: http://127.0.0.1:3100
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "0"
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - app_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 250s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  app_data:

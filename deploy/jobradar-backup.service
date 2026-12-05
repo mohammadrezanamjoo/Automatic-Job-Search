@@ -1,0 +1,11 @@
+[Unit]
+Description=JobRadar SQLite online backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/jobradar
+Environment=COMPOSE_FILE=compose.public.yaml
+ExecStart=/opt/jobradar/deploy/backup.sh
+UMask=0077

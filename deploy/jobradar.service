@@ -1,0 +1,29 @@
+# Optional alternative to Docker; install Node.js 22, run npm ci && npm run build first.
+[Unit]
+Description=JobRadar personal job discovery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jobradar
+Group=jobradar
+WorkingDirectory=/opt/jobradar
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3100
+Environment=DB_PATH=/var/lib/jobradar/jobradar.sqlite
+EnvironmentFile=/etc/jobradar.env
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=250
+StateDirectory=jobradar
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
