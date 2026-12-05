@@ -489,5 +489,6 @@
   "Require all selected technologies": "Require all selected technologies",
   "Use technologies for scoring only": "Use technologies for scoring only",
   "Remote eligibility": "Remote eligibility",
-  "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.": "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified."
+  "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.": "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.",
+  "No verified matches yet. Search results awaiting verification are available in Web discoveries.": "No verified matches yet. Search results awaiting verification are available in Web discoveries."
 }

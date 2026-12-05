@@ -81,7 +81,20 @@ export function prepareJob(raw) {
     const titleTag = title.match(
       /[\[(|–-]\s*(on[ -]?site|hybrid|híbrido|híbrida|remote|presencial|remoto)\s*[\])|]?\s*$/i,
     );
+    const arrangement = description.match(
+      /\b(hybrid|híbrido|híbrida|remote|remoto|remota|on[ -]?site|presencial)[ -]+(?:flexible|work(?:ing)? (?:model|arrangement|schedule|policy)|working|role|position|trabajo)\b|\b(?:work|working|trabajo|modalidad)\s+(?:in\s+|is\s+|es\s+)?(?:a\s+)?(hybrid|híbrido|híbrida|remote|remoto|remota|on[ -]?site|presencial)\s+(?:model|mode|modelo|role|position|arrangement)\b/i,
+    );
+    const arrangementNegated =
+      arrangement &&
+      /\b(?:not|no|non|sin|without)\s*$|\b(?:do not|don't|cannot|can't) offer\s*$/i.test(
+        description.slice(
+          Math.max(0, arrangement.index - 35),
+          arrangement.index,
+        ),
+      );
     if (declared) workplace = normalizeWorkplace(declared[1], false);
+    else if (arrangement && !arrangementNegated)
+      workplace = normalizeWorkplace(arrangement[1] || arrangement[2], false);
     else if (
       titleTag &&
       !/\b(?:non|not|no|sin)[ -]*(?:remote|hybrid)/i.test(title)
@@ -219,7 +232,10 @@ function skillMatches(text, term) {
   const canonical = (value) =>
     normalize(value)
       .replace(/\bnode[ ._-]*js\b/g, "nodejs")
-      .replace(/\bpython\s*3(?:\.\d+)?\b/g, "python");
+      .replace(/\bpython\s*3(?:\.\d+)?\b/g, "python")
+      .replace(/\./g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   return has(canonical(text), canonical(term));
 }
 export function matchJob(job, settings, now = Date.now()) {

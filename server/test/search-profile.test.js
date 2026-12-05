@@ -245,3 +245,23 @@ test("owner-requested reset clears old listings and caches, preserves credential
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs").get().n, 1);
   db.close();
 });
+
+test("publisher description arrangements qualify Madrid jobs without inventing unknown modes", () => {
+  for (const description of [
+    "Python automation. How you will work: Hybrid-flexible day-to-day: flexible hours and remote work balanced with teamwork in our offices.",
+    "We use Node.js. Hybrid work model. Choose your arrival time.",
+    "Python. This is a remote position.",
+  ]) {
+    const parsed = job({ workplace: "", description });
+    assert.notEqual(parsed.workplace, "unknown");
+    assert.equal(matchJob(parsed, settings).eligible, true);
+  }
+  for (const description of [
+    "Python. We do not offer remote positions.",
+    "Python. Experience building hybrid cloud systems.",
+    "Python. No hybrid work model is available.",
+  ]) {
+    const parsed = job({ workplace: "", description });
+    assert.equal(parsed.workplace, "unknown", description);
+  }
+});

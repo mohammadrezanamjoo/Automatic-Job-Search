@@ -1,5 +1,11 @@
 import { getKv, setKv, decrypt } from "./db.js";
-import { hash, canonicalUrl, prepareJob, upsertJob } from "./matching.js";
+import {
+  hash,
+  canonicalUrl,
+  prepareJob,
+  upsertJob,
+  matchJob,
+} from "./matching.js";
 import { allowedFetch, validateUrl, isPublicIp } from "./network.js";
 import { jsonLdJobs } from "./sources.js";
 import ipaddr from "ipaddr.js";
@@ -314,6 +320,7 @@ export async function discoverWeb(
       settings.webMaxPagesPerRun + settings.webMaxNewSourcesPerRun,
     )
     .map((lead) => ({ ...lead, pendingReplay: true }));
+  const batches = [];
   let queries = 0,
     found = 0,
     pages = 0,
@@ -341,129 +348,154 @@ export async function discoverWeb(
     }
     queries++;
     setKv(db, "webQueryCursor", cursor + offset + 1);
-    for (const entry of offset === 0
-      ? [...pending, ...result.results]
-      : result.results) {
-      let url;
-      try {
-        url = safeResultUrl(entry.url);
-      } catch {
-        continue;
-      }
-      if (!entry.pendingReplay) {
-        found++;
-        const now = new Date().toISOString();
-        db.prepare(
-          `INSERT INTO web_leads(url,title,snippet,site_name,published_at,first_seen,last_seen,query_id,scope_hash)
+    batches.push(
+      result.results.map((entry) => ({ ...entry, queryId: result.id })),
+    );
+  }
+  // Round-robin fresh queries so Madrid cannot consume all remote validation slots.
+  // Retain a bounded share for old pending results, including when paid searches are blocked.
+  const fresh = [];
+  for (
+    let index = 0;
+    index < Math.max(0, ...batches.map((batch) => batch.length));
+    index++
+  )
+    for (const batch of batches) if (batch[index]) fresh.push(batch[index]);
+  const queue = [];
+  const replayFirst = fresh.length
+    ? Math.max(1, Math.floor(settings.webMaxPagesPerRun / 4))
+    : pending.length;
+  queue.push(
+    ...pending.slice(0, replayFirst),
+    ...fresh,
+    ...pending.slice(replayFirst),
+  );
+  const checked = new Set();
+  for (const entry of queue) {
+    let url;
+    try {
+      url = safeResultUrl(entry.url);
+    } catch {
+      continue;
+    }
+    if (!entry.pendingReplay) {
+      found++;
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO web_leads(url,title,snippet,site_name,published_at,first_seen,last_seen,query_id,scope_hash)
         VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET last_seen=excluded.last_seen,query_id=excluded.query_id,scope_hash=excluded.scope_hash`,
-        ).run(
-          url,
-          entry.title,
-          entry.snippet,
-          entry.site_name,
-          entry.date,
-          now,
-          now,
-          result.id,
-          discoveryScope(settings),
-        );
-      }
-      const lead = db.prepare("SELECT * FROM web_leads WHERE url=?").get(url);
-      const linked = db
-        .prepare("SELECT job_id FROM sightings WHERE url=? LIMIT 1")
-        .get(url);
-      if (linked) {
+      ).run(
+        url,
+        entry.title,
+        entry.snippet,
+        entry.site_name,
+        entry.date,
+        now,
+        now,
+        entry.queryId,
+        discoveryScope(settings),
+      );
+    }
+    const lead = db.prepare("SELECT * FROM web_leads WHERE url=?").get(url);
+    if (checked.has(url)) continue;
+    checked.add(url);
+    const linked = db
+      .prepare("SELECT job_id FROM sightings WHERE url=? LIMIT 1")
+      .get(url);
+    if (linked) {
+      db.prepare(
+        "UPDATE web_leads SET status='verified',job_id=?,reason=NULL WHERE id=?",
+      ).run(linked.job_id, lead.id);
+      continue;
+    }
+    if (lead.status === "dismissed") continue;
+    if (
+      lead.status === "verified" &&
+      Date.parse(lead.last_seen) - Date.parse(lead.first_seen) < 86400000
+    )
+      continue;
+    let board;
+    try {
+      board = identifyBoard(url);
+    } catch {
+      continue;
+    }
+    if (board) {
+      let source = db
+        .prepare("SELECT * FROM sources WHERE type=? AND target=?")
+        .get(board.type, board.target);
+      if (!source) {
+        if (newBoards >= settings.webMaxNewSourcesPerRun) continue;
         db.prepare(
-          "UPDATE web_leads SET status='verified',job_id=?,reason=NULL WHERE id=?",
-        ).run(linked.job_id, lead.id);
-        continue;
-      }
-      if (lead.status === "dismissed") continue;
-      if (
-        lead.status === "verified" &&
-        Date.parse(lead.last_seen) - Date.parse(lead.first_seen) < 86400000
-      )
-        continue;
-      let board;
-      try {
-        board = identifyBoard(url);
-      } catch {
-        continue;
-      }
-      if (board) {
-        let source = db
+          "INSERT INTO sources(name,type,target,origin) VALUES (?,?,?,'web')",
+        ).run(board.name, board.type, board.target);
+        newBoards++;
+        source = db
           .prepare("SELECT * FROM sources WHERE type=? AND target=?")
           .get(board.type, board.target);
-        if (!source) {
-          if (newBoards >= settings.webMaxNewSourcesPerRun) continue;
-          db.prepare(
-            "INSERT INTO sources(name,type,target,origin) VALUES (?,?,?,'web')",
-          ).run(board.name, board.type, board.target);
-          newBoards++;
-          source = db
-            .prepare("SELECT * FROM sources WHERE type=? AND target=?")
-            .get(board.type, board.target);
-        }
-        if (!source.enabled) {
-          db.prepare(
-            "UPDATE web_leads SET status='dismissed',reason='Source is disabled',source_id=? WHERE id=?",
-          ).run(source.id, lead.id);
-          continue;
-        }
+      }
+      if (!source.enabled) {
         db.prepare(
-          "UPDATE web_leads SET status='source_added',source_id=?,reason='Discovered ATS board; jobs are fetched through its public API' WHERE id=?",
+          "UPDATE web_leads SET status='dismissed',reason='Source is disabled',source_id=? WHERE id=?",
         ).run(source.id, lead.id);
         continue;
       }
-      if (pages >= settings.webMaxPagesPerRun) continue;
-      if (
-        lead.status === "unavailable" &&
-        Date.parse(lead.last_seen) - Date.parse(lead.first_seen) <
-          settings.webCacheHours * 3600000
-      )
-        continue;
-      pages++;
-      try {
-        const response = await pageFetcher(url, { maxBytes: 2000000 });
-        const parsed = parser(response.text, response.url || url);
-        let valid = 0,
-          matchedId = null;
-        db.transaction(() => {
-          for (const raw of parsed.jobs.slice(0, 100)) {
-            // Only publisher-provided structured jobs are eligible for the main job list.
-            if (raw.valid_until && Date.parse(raw.valid_until) < Date.now())
-              continue;
-            const job = prepareJob(raw);
-            if (!job) continue;
-            counts.fetched++;
-            const outcome = upsertJob(db, raw, sourceId, settings);
-            counts[outcome === "duplicate" ? "duplicates" : outcome]++;
-            valid++;
-            const sighting = db
-              .prepare(
-                "SELECT job_id FROM sightings WHERE source_id=? AND external_id=?",
-              )
-              .get(sourceId, job.external_id);
-            if (sighting) matchedId = sighting.job_id;
-          }
-        })();
-        db.prepare(
-          "UPDATE web_leads SET status=?,reason=?,job_id=? WHERE id=?",
-        ).run(
-          matchedId ? "verified" : valid ? "filtered" : "unverified",
-          matchedId
-            ? null
-            : valid
-              ? "Structured jobs did not match the current preferences"
-              : "No structured JobPosting data; review the original search result",
-          matchedId,
-          lead.id,
-        );
-      } catch (error) {
-        db.prepare(
-          "UPDATE web_leads SET status='unavailable',reason=? WHERE id=?",
-        ).run(error.message.slice(0, 1000), lead.id);
-      }
+      db.prepare(
+        "UPDATE web_leads SET status='source_added',source_id=?,reason='Discovered ATS board; jobs are fetched through its public API' WHERE id=?",
+      ).run(source.id, lead.id);
+      continue;
+    }
+    if (pages >= settings.webMaxPagesPerRun) continue;
+    if (
+      lead.status === "unavailable" &&
+      Date.parse(lead.last_seen) - Date.parse(lead.first_seen) <
+        settings.webCacheHours * 3600000
+    )
+      continue;
+    pages++;
+    try {
+      const response = await pageFetcher(url, { maxBytes: 2000000 });
+      const parsed = parser(response.text, response.url || url);
+      const rejectionReasons = new Set();
+      let valid = 0,
+        matchedId = null;
+      db.transaction(() => {
+        for (const raw of parsed.jobs.slice(0, 100)) {
+          // Only publisher-provided structured jobs are eligible for the main job list.
+          if (raw.valid_until && Date.parse(raw.valid_until) < Date.now())
+            continue;
+          const job = prepareJob(raw);
+          if (!job) continue;
+          counts.fetched++;
+          const outcome = upsertJob(db, raw, sourceId, settings);
+          if (outcome === "filtered")
+            rejectionReasons.add(matchJob(job, settings).reason);
+          counts[outcome === "duplicate" ? "duplicates" : outcome]++;
+          valid++;
+          const sighting = db
+            .prepare(
+              "SELECT job_id FROM sightings WHERE source_id=? AND external_id=?",
+            )
+            .get(sourceId, job.external_id);
+          if (sighting) matchedId = sighting.job_id;
+        }
+      })();
+      db.prepare(
+        "UPDATE web_leads SET status=?,reason=?,job_id=? WHERE id=?",
+      ).run(
+        matchedId ? "verified" : valid ? "filtered" : "unverified",
+        matchedId
+          ? null
+          : valid
+            ? `Structured jobs did not match: ${[...rejectionReasons].join("; ")}`
+            : "No structured JobPosting data; review the original search result",
+        matchedId,
+        lead.id,
+      );
+    } catch (error) {
+      db.prepare(
+        "UPDATE web_leads SET status='unavailable',reason=? WHERE id=?",
+      ).run(error.message.slice(0, 1000), lead.id);
     }
   }
   if (!failed)

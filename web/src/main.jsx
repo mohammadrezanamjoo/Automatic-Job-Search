@@ -1586,8 +1586,14 @@ function Jobs({ refresh, openJob, changeStatus, notify }) {
           <Empty
             title={t("No opportunities match these filters")}
             text={t(
-              "Adjust your filters or review your sources and search preferences.",
+              "No verified matches yet. Search results awaiting verification are available in Web discoveries.",
             )}
+            action={
+              <a className="button secondary" href="#discovery">
+                {t("Web discoveries")}
+                <ExternalLink size={16} />
+              </a>
+            }
           />
         </section>
       )}

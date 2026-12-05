@@ -489,5 +489,6 @@
   "Require all selected technologies": "وجود همهٔ تکنولوژی‌های انتخاب‌شده",
   "Use technologies for scoring only": "تکنولوژی‌ها فقط در امتیازدهی لحاظ شوند",
   "Remote eligibility": "محدودهٔ مجاز دورکاری",
-  "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.": "نبود برچسب ریموت به‌تنهایی به معنای حضوری‌بودن نیست؛ شیوه‌های کار نامشخص تأییدشده حساب نمی‌شوند."
+  "A non-remote flag alone is not proof of on-site work. Unspecified work modes remain unverified.": "نبود برچسب ریموت به‌تنهایی به معنای حضوری‌بودن نیست؛ شیوه‌های کار نامشخص تأییدشده حساب نمی‌شوند.",
+  "No verified matches yet. Search results awaiting verification are available in Web discoveries.": "هنوز آگهی تأییدشدهٔ مطابقی وجود ندارد. نتایج در انتظار بررسی را در بخش یافته‌های وب ببینید."
 }

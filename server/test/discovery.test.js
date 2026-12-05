@@ -385,3 +385,104 @@ test("pending results resume before fresh pages without replacing their search p
   );
   db.close();
 });
+
+test("page validation covers all queries instead of exhausting the budget on Madrid", async () => {
+  const { db, settings, run } = setup();
+  let requests = 0;
+  const checked = [];
+  const options = {
+    ...settings,
+    webCustomQueries: [
+      "Madrid onsite",
+      "Madrid hybrid",
+      "Europe remote",
+      "Worldwide remote",
+    ],
+    webQueriesPerRun: 4,
+    webMaxPagesPerRun: 4,
+  };
+  await discoverWeb(db, run, options, {
+    fetchImpl: async () => {
+      const query = requests++;
+      return searchResponse(
+        Array.from({ length: 5 }, (_, i) =>
+          result(`https://query${query}.example/jobs/${i}`),
+        ),
+      );
+    },
+    pageFetcher: async (url) => {
+      checked.push(url);
+      return { text: jobHtml(url), url };
+    },
+  });
+  assert.equal(requests, 4);
+  assert.deepEqual(
+    checked,
+    Array.from({ length: 4 }, (_, i) => `https://query${i}.example/jobs/0`),
+  );
+  assert.equal(db.prepare("SELECT count(*) n FROM web_leads").get().n, 20);
+  db.close();
+});
+
+test("pending page verification continues when the search request budget is exhausted", async () => {
+  const { db, settings, run } = setup();
+  const s = { ...settings, webDailyRequestBudget: 1, webMaxPagesPerRun: 1 };
+  let calls = 0;
+  await discoverWeb(db, run, s, {
+    fetchImpl: async () => {
+      calls++;
+      return searchResponse([
+        result("https://fresh.example/first"),
+        result("https://fresh.example/pending"),
+      ]);
+    },
+    pageFetcher: async (url) => ({ text: jobHtml(url), url }),
+  });
+  db.prepare("DELETE FROM web_cache").run();
+  const checked = [];
+  const outcome = await discoverWeb(db, run, s, {
+    fetchImpl: async () => {
+      throw Error("must not make a paid call");
+    },
+    pageFetcher: async (url) => {
+      checked.push(url);
+      return { text: jobHtml(url), url };
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(outcome.status, "limited");
+  assert.deepEqual(checked, ["https://fresh.example/pending"]);
+  db.close();
+});
+
+test("Madrid structured listing with work arrangement in prose reaches the main job list", async () => {
+  const { db, settings, run } = setup();
+  const url = "https://publisher.example/jobs/backend";
+  const outcome = await discoverWeb(
+    db,
+    run,
+    {
+      ...settings,
+      ...defaults,
+      webCustomQueries: ["Madrid Python backend"],
+      webQueriesPerRun: 1,
+    },
+    {
+      fetchImpl: async () => searchResponse([result(url)]),
+      pageFetcher: async () => ({
+        url,
+        text: `<script type="application/ld+json">${JSON.stringify({ "@type": "JobPosting", title: "Backend Developer", hiringOrganization: { name: "Real Publisher" }, jobLocation: { address: { addressLocality: "Madrid", addressCountry: "ES" } }, description: "Python automation. Hybrid-flexible day-to-day: a balance between remote work and our offices.", datePosted: new Date().toISOString(), url })}</script>`,
+      }),
+    },
+  );
+  assert.equal(outcome.added, 1);
+  const job = db.prepare("SELECT * FROM jobs").get();
+  assert.equal(job.workplace, "hybrid");
+  assert.equal(job.match_target, "madrid_hybrid");
+  assert.equal(job.eligible, 1);
+  assert.equal(
+    db.prepare("SELECT status FROM web_leads").get().status,
+    "verified",
+  );
+  db.close();
+});
